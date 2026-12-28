@@ -238,6 +238,7 @@ func RegisterGatewayRoutes(
 		gateway.POST("/live", h.OpenAIGateway.Live)
 		gateway.GET("/live/:call_id", h.OpenAIGateway.LiveSideband)
 		gateway.POST("/files", h.OpenAIGateway.UploadVideoFile)
+		gateway.GET("/files/:file_id/content", h.OpenAIGateway.DownloadVideoFile)
 		gateway.DELETE("/files/:file_id", h.OpenAIGateway.DeleteVideoFile)
 		// OpenAI Responses API: auto-route based on group platform
 		gateway.POST("/responses", func(c *gin.Context) {
@@ -393,6 +394,7 @@ func RegisterGatewayRoutes(
 	rootRoute(http.MethodPost, "/responses", bodyLimit, responsesHandler)
 	rootRoute(http.MethodPost, "/responses/*subpath", bodyLimit, guardResponsesSubpath(responsesHandler))
 	rootRoute(http.MethodPost, "/files", bodyLimit, h.OpenAIGateway.UploadVideoFile)
+	rootRoute(http.MethodGet, "/files/:file_id/content", bodyLimit, h.OpenAIGateway.DownloadVideoFile)
 	rootRoute(http.MethodDelete, "/files/:file_id", bodyLimit, h.OpenAIGateway.DeleteVideoFile)
 	rootRoute(http.MethodPost, "/alpha/search", textBodyLimit, h.OpenAIGateway.AlphaSearch)
 	rootRoute(http.MethodGet, "/responses", bodyLimit, func(c *gin.Context) {
@@ -779,7 +781,8 @@ func compositeTargetPlatformMiddleware(
 
 func isStagedVideoFilesRoute(fullPath string) bool {
 	switch fullPath {
-	case "/v1/files", "/files", "/v1/files/:file_id", "/files/:file_id":
+	case "/v1/files", "/files", "/v1/files/:file_id", "/files/:file_id",
+		"/v1/files/:file_id/content", "/files/:file_id/content":
 		return true
 	default:
 		return false

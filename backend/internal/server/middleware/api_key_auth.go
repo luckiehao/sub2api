@@ -182,7 +182,8 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		skipBilling := c.Request.URL.Path == "/v1/usage" ||
 			billingInfoRequest ||
 			isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path) ||
-			isStagedFileDelete(c.Request.Method, c.Request.URL.Path)
+			isStagedFileDelete(c.Request.Method, c.Request.URL.Path) ||
+			isStagedFileContentRead(c.Request.Method, c.Request.URL.Path)
 
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
@@ -357,6 +358,15 @@ func isAsyncImageTaskRead(method, path string) bool {
 
 func isStagedFileDelete(method, path string) bool {
 	if method != http.MethodDelete {
+		return false
+	}
+	return strings.HasPrefix(path, "/v1/files/") || strings.HasPrefix(path, "/files/")
+}
+
+// Downloading a staged MP4 only reads data already uploaded by the key, so it
+// must keep working even if the key's balance was consumed in the meantime.
+func isStagedFileContentRead(method, path string) bool {
+	if method != http.MethodGet {
 		return false
 	}
 	return strings.HasPrefix(path, "/v1/files/") || strings.HasPrefix(path, "/files/")

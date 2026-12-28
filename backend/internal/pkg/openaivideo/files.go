@@ -1,6 +1,7 @@
 package openaivideo
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -1128,6 +1129,26 @@ func (s *Store) Delete(c *gin.Context, owner OwnerHash, hasOwner bool) {
 		return
 	}
 	c.Data(http.StatusOK, "application/json", doc.Bytes())
+}
+
+// Download handles GET /v1/files/:file_id/content, streaming the staged MP4
+// with Range support. Files owned by another caller are reported as not found.
+func (s *Store) Download(c *gin.Context, owner OwnerHash, hasOwner bool) {
+	if !hasOwner {
+		writeFileError(c, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "", "Authenticated caller identity is required")
+		return
+	}
+	data, filename, release, ok := s.AcquireWithFilename(owner, hasOwner, c.Param("file_id"))
+	if !ok {
+		writeFileError(c, http.StatusNotFound, "invalid_request_error", "file_not_found", "file_id", "No such File object")
+		return
+	}
+	defer release()
+	c.Header("Content-Type", "video/mp4")
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	http.ServeContent(c.Writer, c.Request, filename, time.Time{}, bytes.NewReader(data))
 }
 
 func (s *Store) removeLocked(id string) {

@@ -810,6 +810,7 @@ func (s *OpenAIGatewayService) forwardOpenAIAPIKeyVideoRead(
 	}
 	finalPayload = restoreOpenAIResponsesInstructionsEchoInResponse(c, finalPayload)
 	finalPayload = ensureOpenAIResponseObjectCreatedAt(finalPayload)
+	finalPayload = attachOpenAIVideoReadVideoURL(finalPayload, c, localFileID)
 	if workingLease != nil {
 		if err := workingLease.SetTurnPayloadBytes(int64(len(finalPayload))); err != nil {
 			return billableResult(false), s.writeOpenAIVideoPostUploadFailure(c, err)

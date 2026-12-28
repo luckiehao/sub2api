@@ -963,13 +963,38 @@ func TestGatewayVideoReadEndToEndLifecycleOwnershipAndMixedPool(t *testing.T) {
 	require.Equal(t, "application/json", wAliceResp.Header().Get("Content-Type"))
 	require.Equal(t, "video_read_call", gjson.GetBytes(wAliceResp.Body.Bytes(), "output.0.type").String())
 	require.Equal(t, "Video verified on account 101", gjson.GetBytes(wAliceResp.Body.Bytes(), "output.1.content.0.text").String())
+	// The hosted video_read response returns a downloadable link for the staged upload.
+	expectedVideoURL := "http://example.com/v1/files/" + fileID + "/content"
+	require.Equal(t, expectedVideoURL, gjson.GetBytes(wAliceResp.Body.Bytes(), "video_url").String())
+
+	// 4b. The returned link downloads the exact MP4 for Alice, and Bob cannot fetch it.
+	wAliceDownload := httptest.NewRecorder()
+	aliceDownloadReq := httptest.NewRequest(http.MethodGet, "/v1/files/"+fileID+"/content", nil)
+	aliceDownloadReq.Header.Set("Authorization", "Bearer sk-video-alice")
+	h.router.ServeHTTP(wAliceDownload, aliceDownloadReq)
+	require.Equal(t, http.StatusOK, wAliceDownload.Code)
+	require.Equal(t, "video/mp4", wAliceDownload.Header().Get("Content-Type"))
+	require.Contains(t, wAliceDownload.Header().Get("Content-Disposition"), "demo.mp4")
+	require.Equal(t, routeTestMP4Bytes(), wAliceDownload.Body.Bytes())
+
+	wBobDownload := httptest.NewRecorder()
+	bobDownloadReq := httptest.NewRequest(http.MethodGet, "/v1/files/"+fileID+"/content", nil)
+	bobDownloadReq.Header.Set("Authorization", "Bearer sk-video-bob")
+	h.router.ServeHTTP(wBobDownload, bobDownloadReq)
+	require.Equal(t, http.StatusNotFound, wBobDownload.Code)
 
 	for _, call := range h.upstream.snapshot()[1:] {
 		require.Equal(t, int64(101), call.accountID)
 	}
 
-	// 5. Even if Alice's balance drops to 0, DELETE /v1/files/:file_id succeeds so cleanup never strands quota.
+	// 5. Even if Alice's balance drops to 0, downloads and DELETE /v1/files/:file_id still succeed so cleanup never strands quota.
 	h.apiKeyRepo.setBalance("sk-video-alice", 0)
+	wNoBalDownload := httptest.NewRecorder()
+	noBalDownloadReq := httptest.NewRequest(http.MethodGet, "/v1/files/"+fileID+"/content", nil)
+	noBalDownloadReq.Header.Set("Authorization", "Bearer sk-video-alice")
+	h.router.ServeHTTP(wNoBalDownload, noBalDownloadReq)
+	require.Equal(t, http.StatusOK, wNoBalDownload.Code)
+	require.Equal(t, routeTestMP4Bytes(), wNoBalDownload.Body.Bytes())
 	wNoBalResp := httptest.NewRecorder()
 	noBalReq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(videoReqPayload))
 	noBalReq.Header.Set("Content-Type", "application/json")

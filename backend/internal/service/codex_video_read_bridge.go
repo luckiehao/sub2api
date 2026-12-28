@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -1329,6 +1330,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 	}
 	finalPayload = restoreOpenAIResponsesInstructionsEchoInResponse(c, finalPayload)
 	finalPayload = ensureOpenAIResponseObjectCreatedAt(finalPayload)
+	finalPayload = attachOpenAIVideoReadVideoURL(finalPayload, c, openaivideo.FileID(ctx))
 	if workingLease != nil {
 		if err := workingLease.SetTurnPayloadBytes(int64(len(finalPayload))); err != nil {
 			return partialResultOrNil(false), s.writeOpenAIVideoPostUploadFailure(c, err)
@@ -2032,6 +2034,52 @@ func (s *OpenAIGatewayService) extractOpenAIVideoTurnResponseJSON(
 		}
 	}
 	return corrected, turnUsage, hasTurnUsage, turnObserver.ServiceTier(), nil
+}
+
+// attachOpenAIVideoReadVideoURL stamps the downloadable content URL of the
+// locally staged file onto a video_read Response as video_url. It always
+// overwrites so an upstream-carried value (e.g. a cascaded gateway pointing at
+// its own stage) never reaches the client: only the file the caller uploaded to
+// this gateway is downloadable here.
+func attachOpenAIVideoReadVideoURL(payload []byte, c *gin.Context, fileID string) []byte {
+	videoURL := openAIVideoReadDownloadURL(c, fileID)
+	if videoURL == "" {
+		return payload
+	}
+	stamped, err := sjson.SetBytes(payload, "video_url", videoURL)
+	if err != nil {
+		return payload
+	}
+	return stamped
+}
+
+// openAIVideoReadDownloadURL resolves the request origin from the incoming
+// video_read call so the client gets an absolute link to the authenticated
+// GET /v1/files/:file_id/content endpoint on this same gateway.
+func openAIVideoReadDownloadURL(c *gin.Context, fileID string) string {
+	fileID = strings.TrimSpace(fileID)
+	if fileID == "" {
+		return ""
+	}
+	path := "/v1/files/" + url.PathEscape(fileID) + "/content"
+	if c == nil || c.Request == nil {
+		return path
+	}
+	host := strings.TrimSpace(c.Request.Host)
+	if host == "" {
+		return path
+	}
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	if rawProto := strings.TrimSpace(c.GetHeader("X-Forwarded-Proto")); rawProto != "" {
+		proto := strings.ToLower(strings.TrimSpace(strings.Split(rawProto, ",")[0]))
+		if proto == "http" || proto == "https" {
+			scheme = proto
+		}
+	}
+	return scheme + "://" + host + path
 }
 
 func openAIVideoTurnPayloadIsUsable(payload []byte) bool {

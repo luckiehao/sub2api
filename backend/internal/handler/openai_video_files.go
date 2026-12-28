@@ -90,6 +90,41 @@ func (h *OpenAIGatewayHandler) DeleteVideoFile(c *gin.Context) {
 	store.Delete(c, owner, ok)
 }
 
+// DownloadVideoFile handles GET /v1/files/:file_id/content for downloading or
+// streaming a staged MP4. It requires the same caller identity that uploaded it.
+func (h *OpenAIGatewayHandler) DownloadVideoFile(c *gin.Context) {
+	apiKey, hasAPIKey := middleware2.GetAPIKeyFromContext(c)
+	subject, hasSubject := middleware2.GetAuthSubjectFromContext(c)
+	if !hasAPIKey || !hasSubject {
+		h.errorResponse(c, http.StatusUnauthorized, "authentication_error", "Invalid API key")
+		return
+	}
+	if h == nil || h.gatewayService == nil {
+		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{
+			"error": gin.H{
+				"type":    "not_found_error",
+				"message": "Files API is not enabled",
+			},
+		})
+		return
+	}
+	owner, ok := videoCallerOwner(subject, apiKey)
+	store := h.gatewayService.VideoStore()
+	hasStaged := store != nil && store.HasFile(owner, ok, c.Param("file_id"))
+	if !hasStaged && !h.gatewayService.IsCodexVideoReadBridgeEnabledForAPIKey(c.Request.Context(), apiKey) {
+		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalFeatureGate)
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{
+			"error": gin.H{
+				"type":    "not_found_error",
+				"message": "Files API is not enabled",
+			},
+		})
+		return
+	}
+	store.Download(c, owner, ok)
+}
+
 func (h *OpenAIGatewayHandler) prepareResponsesVideoRead(
 	c *gin.Context,
 	reqLog *zap.Logger,
